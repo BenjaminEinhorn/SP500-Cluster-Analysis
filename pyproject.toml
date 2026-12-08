@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sp500-cluster-analysis"
+version = "0.1.0"
+description = "Cluster stocks by the correlation of their daily returns"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "flask>=3.1,<4",
+    "lxml>=5",
+    "matplotlib>=3.8",
+    "networkx>=3.4",
+    "numpy>=1.26",
+    "pandas>=2.2",
+    "scipy>=1.11",
+    "waitress>=3.0.2,<4",
+    "yfinance>=0.2.65",
+]
+
+[project.scripts]
+sp500-clusters = "sp500_clusters:main"
+equity-clusters = "equity_app:main"
+
+[tool.setuptools]
+py-modules = ["sp500_clusters"]
+packages = ["equity_app"]
+
+[tool.setuptools.package-data]
+equity_app = ["templates/*.html", "static/*.css", "static/*.js"]

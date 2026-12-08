@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121b30">
+  <title>Equity Clusters</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span>Equity<span class="brand-accent">Clusters</span></span>
+    </div>
+    <div class="header-actions">
+      <button type="button" id="load-demo" class="header-button">Load demo</button>
+      <button type="button" id="open-method" class="header-button outlined">Methodology</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside class="setup" aria-labelledby="setup-title">
+      <div class="setup-inner">
+        <h2 id="setup-title">Analysis setup</h2>
+        <form id="analysis-form" action="{{ url_for('analyze') }}" method="post" enctype="multipart/form-data" data-directory="{{ url_for('constituents') }}">
+          <fieldset id="analysis-controls">
+            <fieldset class="field date-field">
+              <legend>Date range</legend>
+              <div class="date-inputs">
+                <label>Start date<input type="date" name="start" id="start" value="{{ start }}" min="1900-01-01" max="{{ today }}" required></label>
+                <label>End date<input type="date" name="end" id="end" value="{{ end }}" min="1900-01-01" max="{{ today }}" required></label>
+              </div>
+              <div class="date-presets" id="date-presets" role="group" aria-label="Quick date ranges">
+                <button type="button" data-period="1" aria-label="1 month">1M</button>
+                <button type="button" data-period="3" aria-label="3 months">3M</button>
+                <button type="button" data-period="6" aria-label="6 months">6M</button>
+                <button type="button" data-period="12" aria-label="1 year">1Y</button>
+                <button type="button" data-period="ytd" aria-label="Year to date">YTD</button>
+              </div>
+              <p class="hint">Presets use the selected end date.</p>
+              <p id="date-help" class="hint" hidden>Leave either date blank to use the file's earliest or latest date.</p>
+            </fieldset>
+
+            <fieldset class="field">
+              <legend>Stock universe</legend>
+              <div class="segments">
+                <label><input type="radio" name="source" value="watchlist" checked><span>Pick stocks</span></label>
+                <label><input type="radio" name="source" value="index"><span>All S&amp;P 500</span></label>
+                <label><input type="radio" name="source" value="csv"><span>CSV</span></label>
+              </div>
+              <p id="index-help" class="hint" hidden>Uses today's S&amp;P 500 constituents for all dates.</p>
+              <div id="watchlist-fields" class="source-fields">
+                <label for="stock-search">Find an S&amp;P 500 stock</label>
+                <input id="stock-search" type="search" placeholder="Company name or ticker" autocomplete="off" aria-controls="stock-matches">
+                <ul id="stock-matches" class="stock-matches" aria-label="Matching stocks" hidden></ul>
+                <p class="hint" id="stock-status" role="status"></p>
+                <label for="tickers">Selected tickers</label>
+                <textarea id="tickers" name="tickers" rows="2" placeholder="AAPL, MSFT, JPM" required></textarea>
+                <p class="hint">Pick stocks above or paste a comma-separated list.</p>
+              </div>
+              <div id="csv-fields" class="source-fields" hidden>
+                <label for="prices">Adjusted prices CSV</label>
+                <input id="prices" name="prices" type="file" accept=".csv,text/csv" disabled>
+                <p class="hint">Use a Date column and one column per ticker. <button type="button" class="text-button" id="csv-template">Get template</button></p>
+              </div>
+            </fieldset>
+
+            <div class="field threshold-field">
+              <div class="label-row">
+                <label for="threshold">Correlation threshold</label>
+                <output id="threshold-value" for="threshold">{{ '%.2f'|format(threshold) }}</output>
+              </div>
+              <input type="range" id="threshold" name="threshold" min="0" max="1" step="0.01" value="{{ threshold }}" aria-describedby="threshold-help">
+              <div class="range-ends" aria-hidden="true"><span>0.00</span><span>1.00</span></div>
+              <p id="threshold-help" class="hint">Raise the threshold to require more similar daily returns.</p>
+            </div>
+
+            <details class="advanced">
+              <summary>Advanced settings</summary>
+              <label for="overlap">Minimum shared returns</label>
+              <input type="number" id="overlap" name="overlap" placeholder="Auto" min="2" step="1" aria-describedby="overlap-help">
+              <p class="hint" id="overlap-help">Leave blank to adjust to your date range. Longer windows use 30 shared daily returns.</p>
+            </details>
+            <button class="primary-button" id="run-analysis" type="submit">
+              <span class="run-icon" aria-hidden="true"></span><span id="run-label">Run analysis</span>
+            </button>
+          </fieldset>
+          <p id="run-status" class="status" role="status"></p>
+          <p id="run-error" class="error" role="alert" hidden></p>
+        </form>
+      </div>
+    </aside>
+
+    <main id="results" class="results">
+      <div class="hero">
+        <div>
+          <h1>Cluster explorer</h1>
+          <p>Explore which stocks move together.</p>
+        </div>
+        <button type="button" class="secondary-button" id="export-results"><span aria-hidden="true" class="download-icon"></span>Download CSV</button>
+      </div>
+
+      <div class="run-meta">
+        <span class="source-badge" id="result-source"></span>
+        <span id="result-dates"></span>
+        <span class="meta-threshold" id="result-threshold"></span>
+      </div>
+      <p id="result-window-note" class="window-note"></p>
+
+      <dl class="metrics" aria-label="Analysis summary">
+        <div class="metric"><dt>Stocks analyzed</dt><dd id="metric-analyzed"></dd><div id="metric-coverage" class="metric-note"></div></div>
+        <div class="metric"><dt>Clusters found</dt><dd id="metric-clusters"></dd><div class="metric-note">Groups of 2 or more</div></div>
+        <div class="metric"><dt>Unclustered stocks</dt><dd id="metric-solitary"></dd><div class="metric-note">Single-stock groups</div></div>
+        <div class="metric"><dt>Avg. within-cluster correlation</dt><dd id="metric-correlation"></dd><div class="metric-note">Available pairs within groups</div></div>
+      </dl>
+
+      <div class="explorer-grid">
+        <section class="panel map-panel" aria-labelledby="map-title">
+          <div class="panel-header">
+            <div>
+              <h2 id="map-title">Cluster map</h2>
+              <p>Select a group to explore its members.</p>
+            </div>
+          </div>
+          <div id="map-wrap" class="map-area">
+            <canvas id="cluster-map" role="img" aria-label="Cluster map ordered by group size. All groups are also available in the cluster list."></canvas>
+            <p id="map-empty" class="empty" hidden>No multi-stock clusters in this run. Try a lower threshold or a wider universe.</p>
+          </div>
+          <div class="map-footer"><span><i class="legend-stock" aria-hidden="true"></i> Stock</span><span><i class="legend-link" aria-hidden="true"></i> Correlation above threshold</span></div>
+        </section>
+
+        <section class="panel group-panel" aria-labelledby="groups-title">
+          <div class="panel-header">
+            <div>
+              <h2 id="groups-title">Cluster breakdown</h2>
+              <p>Ordered by number of stocks.</p>
+            </div>
+          </div>
+          <div id="cluster-list" class="cluster-list"></div>
+          <p id="groups-empty" class="empty" hidden>All analyzed stocks are unclustered.</p>
+          <button id="show-solitary" class="solitary-button" type="button"></button>
+        </section>
+      </div>
+
+      <section class="panel member-panel" aria-labelledby="members-title">
+        <div class="panel-header members-header">
+          <div>
+            <h2 id="members-title">Ticker membership</h2>
+            <p id="member-summary">Search the universe or filter to a cluster.</p>
+          </div>
+          <div class="table-controls">
+            <label class="sr-only" for="member-filter">Filter by cluster</label>
+            <select id="member-filter"></select>
+            <label class="sr-only" for="ticker-search">Search companies or tickers</label>
+            <div class="search-wrap"><span aria-hidden="true" class="search-icon"></span><input id="ticker-search" type="search" placeholder="Find a company"></div>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th scope="col">Company (ticker)</th><th scope="col">Group</th><th scope="col" class="numeric">Avg. correlation with peers</th></tr></thead>
+            <tbody id="member-rows"></tbody>
+          </table>
+        </div>
+        <div class="table-footer">
+          <span id="table-status" role="status"></span>
+          <div class="pagination">
+            <button type="button" id="prev-page" class="secondary-button">Previous</button>
+            <button type="button" id="next-page" class="secondary-button">Next</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="method-dialog" aria-labelledby="method-title">
+    <div class="dialog-header">
+      <h2 id="method-title">How the analysis works</h2>
+      <form method="dialog"><button class="secondary-button" autofocus>Close</button></form>
+    </div>
+    <dl class="method-list">
+      <dt>Daily returns</dt>
+      <dd>We calculate percentage changes in adjusted closing prices. Missing prices between two observations are interpolated. Leading and trailing gaps stay empty.</dd>
+      <dt>Correlation and clusters</dt>
+      <dd>Pearson correlation measures how two series move together. A value near +1 means they tend to move in the same direction, 0 indicates little linear relationship, and a value near −1 means they tend to move in opposite directions. Louvain community detection groups stocks using the positive correlations that exceed the threshold.</dd>
+      <dt>Reading the map</dt>
+      <dd>Groups are arranged by size. In groups of up to ten stocks, lines connect pairs above the threshold. Distance between groups has no analytical meaning.</dd>
+      <dt>Data coverage</dt>
+      <dd>A ticker is excluded when it has too few usable returns or its returns have no variation. An unclustered ticker passed those checks and formed a group of one. The S&amp;P 500 option uses current membership, so historical runs can have survivorship bias. The demo uses simulated prices.</dd>
+      <dt>Short date ranges</dt>
+      <dd>The automatic minimum uses 80% of the daily returns available across the date window, rounded up and capped at 30, with a floor of five. Correlations based on only a few returns can change sharply from one window to another.</dd>
+    </dl>
+  </dialog>
+
+  <script id="example-data" type="application/json">{{ example | tojson }}</script>
+  <noscript><p class="noscript">Enable JavaScript to explore clusters and run analyses in this app.</p></noscript>
+</body>
+</html>
